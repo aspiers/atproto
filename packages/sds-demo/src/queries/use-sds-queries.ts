@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { normalizeAndEnsureValidHandle } from '@atproto/syntax'
 import { useAuthContext } from '../auth/auth-provider.tsx'
 import { RepositoryPermissions } from '../services/collaboration-service.ts'
 
@@ -17,9 +18,13 @@ export function useCheckHandleAvailabilityQuery(
       }
 
       try {
+        // Normalize the handle before checking availability to ensure consistency
+        // with how the backend will normalize it
+        const normalizedHandle = normalizeAndEnsureValidHandle(handle)
+
         // Try to resolve the handle - if it succeeds, handle is taken
         await auth.agent.call('com.atproto.identity.resolveHandle', {
-          handle,
+          handle: normalizedHandle,
         })
         // If resolveHandle succeeds, handle is taken
         return false

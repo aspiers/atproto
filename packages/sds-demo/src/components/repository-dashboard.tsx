@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { InvalidHandleError, ensureValidHandle } from '@atproto/syntax'
+import {
+  InvalidHandleError,
+  normalizeAndEnsureValidHandle,
+} from '@atproto/syntax'
 import { useAuthContext } from '../auth/auth-provider.tsx'
 import { SDS_SERVER_URL } from '../constants.ts'
 import {
@@ -72,7 +75,6 @@ export function RepositoryDashboard() {
     repositoryHandle: '',
   })
 
-  const createRecordMutation = useCreateRecordMutation()
   const organizationsQuery = useListOrganizationsQuery()
 
   // Debounce handle input for availability checking (1 second delay)
@@ -82,29 +84,28 @@ export function RepositoryDashboard() {
       return
     }
 
-    const sdsHostname = new URL(SDS_SERVER_URL).hostname
-    const fullHandle = `${newOrgName.trim()}.${sdsHostname}`
-
-    // Validate format first
-    try {
-      ensureValidHandle(fullHandle)
-    } catch {
-      // Invalid format - don't check availability
-      setDebouncedHandle(null)
-      return
-    }
-
     const timer = setTimeout(() => {
-      setDebouncedHandle(fullHandle)
+      // Normalize handle before checking availability (normalization is cheap, but
+      // we debounce to minimize the API call for availability checking)
+      const sdsHostname = new URL(SDS_SERVER_URL).hostname
+      const rawHandle = `${newOrgName.trim()}.${sdsHostname}`
+
+      try {
+        const normalizedHandle = normalizeAndEnsureValidHandle(rawHandle)
+        setDebouncedHandle(normalizedHandle)
+      } catch {
+        // Invalid format - don't check availability
+        setDebouncedHandle(null)
+      }
     }, 1000)
 
     return () => clearTimeout(timer)
   }, [newOrgName])
 
-  // Check handle availability (only when debounced handle is set and format is valid)
+  // Check handle availability (only when debounced handle is set, which means validation passed)
   const handleAvailabilityQuery = useCheckHandleAvailabilityQuery(
     debouncedHandle,
-    debouncedHandle !== null && handleValidationError === null,
+    debouncedHandle !== null, // If debouncedHandle is set, validation already passed in the debounce effect
   )
 
   // Validate handle in real-time
@@ -119,13 +120,13 @@ export function RepositoryDashboard() {
     // Construct the full repository handle with hostname suffix
     // Use hostname (not host) to exclude port number, as handles cannot contain ports
     const sdsHostname = new URL(SDS_SERVER_URL).hostname
-    const fullHandle = `${value.trim()}.${sdsHostname}`
+    const rawHandle = `${value.trim()}.${sdsHostname}`
 
-    // Validate the handle according to ATProto handle specification
+    // Normalize and validate the handle according to ATProto handle specification
     try {
-      ensureValidHandle(fullHandle)
+      normalizeAndEnsureValidHandle(rawHandle)
       setHandleValidationError(null)
-    } catch (err) {
+    } catch (err: unknown) {
       if (err instanceof InvalidHandleError) {
         setHandleValidationError(err.message)
       } else {
@@ -210,10 +211,21 @@ export function RepositoryDashboard() {
       const response = await retryApiCall(async () => {
         console.log('[SDS Demo] Creating organization for user:', session.did)
 
+        // Normalize the handle prefix before sending to ensure consistency
+        // Extract the normalized prefix from the full normalized handle
+        const sdsHostname = new URL(SDS_SERVER_URL).hostname
+        const rawHandle = `${newOrgName.trim()}.${sdsHostname}`
+        const normalizedHandle = normalizeAndEnsureValidHandle(rawHandle)
+        // Extract prefix by removing the hostname suffix
+        const normalizedPrefix = normalizedHandle.slice(
+          0,
+          normalizedHandle.length - sdsHostname.length - 1,
+        ) // -1 for the dot
+
         // Send only the handle prefix - server will append hostname suffix
         const requestPayload = {
           name: newOrgName.trim(),
-          handlePrefix: newOrgName.trim(), // Prefix only - server appends hostname
+          handlePrefix: normalizedPrefix, // Normalized prefix - server appends hostname
           description: newOrgDescription.trim() || undefined,
           creatorDid: session.did,
         }
