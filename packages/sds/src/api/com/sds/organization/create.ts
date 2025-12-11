@@ -1,8 +1,8 @@
 import * as plc from '@did-plc/lib'
 import { Secp256k1Keypair } from '@atproto/crypto'
-import { InvalidHandleError, ensureValidHandle } from '@atproto/syntax'
 import { InvalidRequestError, XRPCError } from '@atproto/xrpc-server'
 import { AccountStatus } from '../../../../account-manager/helpers/account'
+import { baseNormalizeAndValidate } from '../../../../handle'
 import { Server } from '../../../../lexicon'
 import { httpLogger } from '../../../../logger'
 import { SdsAppContext } from '../../../../sds-context'
@@ -50,17 +50,10 @@ export default function (server: Server, ctx: SdsAppContext) {
       // Use hostname (not host) to exclude port number, as handles cannot contain ports
       const sdsPublicUrl = ctx.cfg.service.publicUrl
       const sdsHostname = new URL(sdsPublicUrl).hostname
-      const orgHandle = `${handlePrefix.trim()}.${sdsHostname}`
+      const rawHandle = `${handlePrefix.trim()}.${sdsHostname}`
 
-      // Validate handle format using @atproto/syntax
-      try {
-        ensureValidHandle(orgHandle)
-      } catch (err) {
-        if (err instanceof InvalidHandleError) {
-          throw new InvalidRequestError(err.message, 'InvalidHandle')
-        }
-        throw err
-      }
+      // Normalize and validate handle format (converts to lowercase, validates format)
+      const orgHandle = baseNormalizeAndValidate(rawHandle)
 
       // Check if handle already exists
       const existingAccount = await ctx.accountManager.getAccount(orgHandle, {
